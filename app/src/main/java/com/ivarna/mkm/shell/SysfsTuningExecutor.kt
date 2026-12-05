@@ -45,11 +45,15 @@ object SysfsTuningExecutor {
      */
     internal fun writeScript(path: String, value: String): String {
         val v = "'${quote(value)}'"
-        return "e=\$(printf '%s' $v 2>&1 > \"$path\") && exit 0; " +
+        // Subshell: libsu keeps one long-lived root shell, and a bare `exit`
+        // here would terminate it before libsu appended its result marker.
+        // libsu then reports exit=1 with no stderr, so a successful write
+        // looks like a failure and gets rolled back.
+        return "( e=\$(printf '%s' $v 2>&1 > \"$path\") && exit 0; " +
             "case \"\$e\" in *ermission*) ;; *) echo \"\$e\" >&2; exit 1;; esac; " +
             "m=\$(stat -c %a \"$path\") || { echo \"\$e\" >&2; exit 1; }; " +
             "chmod u+w \"$path\" 2>/dev/null || { echo \"\$e\" >&2; exit 1; }; " +
-            "printf '%s' $v > \"$path\"; r=\$?; chmod \"\$m\" \"$path\" 2>/dev/null; exit \$r"
+            "printf '%s' $v > \"$path\"; r=\$?; chmod \"\$m\" \"$path\" 2>/dev/null; exit \$r )"
     }
 
     fun readLong(path: String): Long? = read(path).toLongOrNull()?.takeIf { it > 0L }
